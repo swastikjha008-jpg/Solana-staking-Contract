@@ -1,151 +1,565 @@
 <div align="center">
 
-# Solana Staking Program
+# SOLANA STAKING CONTRACT
 
-**A SOL staking program with PDA-controlled vaults, built twice: with Anchor and as a native Solana program.**
+### One protocol. Two implementations.
+
+A SOL staking program built from scratch using **Anchor Framework**
+and **Native Rust**, exploring the internals of Solana's on-chain
+architecture, PDA-controlled vaults and cross-program invocations.
 
 ![Solana](https://img.shields.io/badge/Solana-9945FF?style=for-the-badge&logo=solana&logoColor=white)
-![Anchor](https://img.shields.io/badge/Anchor-0.31.1-512DA8?style=for-the-badge)
 ![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)
+![Anchor](https://img.shields.io/badge/Anchor-0.31.1-6366F1?style=for-the-badge)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+
+![Network](https://img.shields.io/badge/Network-Localnet%20%2F%20Devnet-14F195?style=flat-square)
+![Architecture](https://img.shields.io/badge/Architecture-On--Chain-9945FF?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Experimental-orange?style=flat-square)
+
+---
+
+[Overview](#overview) ·
+[Architecture](#system-architecture) ·
+[Comparison](#anchor-vs-native) ·
+[Installation](#getting-started) ·
+[Testing](#testing)
+
+</div>
+
+## Overview
+
+What happens when you build the same Solana smart contract
+with and without Anchor?
+
+This repository explores exactly that.
+
+The staking protocol allows users to deposit SOL into
+program-controlled vaults, accumulate time-based staking
+points, and withdraw their staked SOL.
+
+Both implementations follow the same business logic while
+taking fundamentally different approaches to account
+management, instruction processing and serialization.
+
+| Implementation | Description |
+| :--- | :--- |
+| [⚓ Anchor](./anchor) | Framework-assisted development with declarative account constraints and CPI abstractions. |
+| [🦀 Native Rust](./native) | Low-level Solana development with explicit instruction processing, account validation and serialization. |
+
+## Core Features
+
+- PDA-controlled SOL vaults.
+- User-specific on-chain staking accounts.
+- SOL deposits and withdrawals through System Program CPIs.
+- Time-weighted staking points.
+- Deterministic account derivation.
+- Checked arithmetic and error handling.
+- Handling of pre-funded stake PDAs.
+- Independent test suites for both implementations.
+
+---
+
+## System Architecture
+
+### 01 — With Anchor Framework
+
+<div align="center">
+
+<img src="./assets/staking-with-anchor.png" width="100%" alt="Anchor Staking System Architecture"/>
+
+</div>
+
+Anchor abstracts much of Solana's low-level account handling
+through macros, declarative constraints and typed account
+structures.
+
+```text
+User / Client
+      │
+      ▼
+Signed Transaction
+      │
+      ▼
+Anchor Program
+      │
+      ├── Account Validation
+      ├── PDA Constraints
+      └── Instruction Dispatch
+      │
+      ▼
+Staking Logic
+      │
+      ▼
+System Program CPI (when required)
+      │
+      ▼
+On-chain State
+```
+
+<details>
+<summary><b>Explore Anchor implementation details</b></summary>
+
+<br/>
+
+- `#[program]` handles instruction dispatch.
+- `#[derive(Accounts)]` defines account validation.
+- `#[account(init)]` initializes the stake PDA.
+- `Signer<'info>` validates the user signature.
+- `CpiContext::new()` handles deposits.
+- `CpiContext::new_with_signer()` handles withdrawals.
+- Anchor automatically handles account serialization.
+- PDA bumps are stored inside the stake account.
+
+**Source:** [anchor/programs/staking/src/lib.rs](./anchor/programs/staking/src/lib.rs)
+
+</details>
+
+### 02 — Without Anchor (Native Rust)
+
+<div align="center">
+
+<img src="./assets/staking-without-anchor.png" width="100%" alt="Native Rust Staking System Architecture"/>
+
+</div>
+
+The native implementation removes framework abstractions
+and interacts directly with the Solana runtime through
+the `solana-program` crate.
+
+```text
+User / Client
+      │
+      ▼
+Borsh-encoded Instruction
+      │
+      ▼
+Native Rust Entrypoint
+      │
+      ├── Manual Signer Validation
+      ├── PDA Derivation & Verification
+      ├── Instruction Deserialization
+      └── Stake Account Ownership Check
+      │
+      ▼
+Staking Logic
+      │
+      ▼
+invoke() / invoke_signed() (when required)
+      │
+      ▼
+Borsh State Serialization
+```
+
+<details>
+<summary><b>Explore Native implementation details</b></summary>
+
+<br/>
+
+- `entrypoint!(process)` registers the program entrypoint.
+- `AccountInfo` provides access to on-chain accounts.
+- `Pubkey::find_program_address()` derives PDAs.
+- Borsh deserializes incoming instructions.
+- `create_account` explicitly initializes the stake PDA.
+- `invoke()` executes user-authorized transfers.
+- `invoke_signed()` enables PDA-authorized withdrawals.
+- Account state is manually serialized using Borsh.
+
+**Source:** [native/src/lib.rs](./native/src/lib.rs)
+
+</details>
+
+---
+
+## Protocol Lifecycle
+
+```mermaid
+flowchart LR
+    A[Initialize Account] --> B[Stake SOL]
+    B --> C[Vault PDA]
+    B --> D[Accumulate Points]
+    D --> E[Claim Points]
+    D --> F[Unstake SOL]
+    F --> G[User Wallet]
+    F --> H[Update Stake Balance]
+    E --> I[Update Stored Points]
+
+    style A fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style B fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style C fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style D fill:#fef3c7,stroke:#d97706,color:#78350f
+    style E fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style F fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    style G fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+### Program Instructions
+
+| Instruction | Arguments | Operation |
+| :--- | :--- | :--- |
+| `init` | None | Initialize the user's staking state. |
+| `stake` | `amount: u64` | Accrue points and deposit SOL into the vault. |
+| `unstake` | `amount: u64` | Accrue points and withdraw SOL using PDA authorization. |
+| `claim_points` | None | Update accumulated staking points. |
+
+<details>
+<summary><b>How does staking work?</b></summary>
+
+<br/>
+
+1. The user signs a staking transaction.
+2. The program validates the required accounts.
+3. Previously earned points are calculated.
+4. A System Program CPI transfers SOL to the vault PDA.
+5. The user's recorded staked balance is increased.
+6. The updated state is persisted on-chain.
+
+</details>
+
+<details>
+<summary><b>How does unstaking work?</b></summary>
+
+<br/>
+
+1. The user requests a withdrawal.
+2. The program validates the accounts and signature.
+3. Outstanding staking points are accrued.
+4. The requested amount is checked against the recorded balance.
+5. The vault PDA authorizes the transfer using its seeds.
+6. SOL is returned to the user's wallet.
+7. The updated state is persisted on-chain.
+
+Failed instructions revert their state changes.
+
+</details>
+
+---
+
+## Program Derived Addresses
+
+The protocol uses two deterministic PDAs for every user.
+
+```mermaid
+flowchart TD
+    U[User Public Key] --> S["Seeds: stake + user"]
+    U --> V["Seeds: vault + user"]
+
+    S --> SP[Stake PDA]
+    V --> VP[Vault PDA]
+
+    SP --> SD["Owner · Amount · Points · Timestamp"]
+    VP --> SOL[Deposited SOL]
+
+    style U fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    style SP fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style VP fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    style SOL fill:#dcfce7,stroke:#16a34a,color:#14532d
+```
+
+| Account | Seeds | Account Owner | Purpose |
+| :--- | :--- | :--- | :--- |
+| Stake PDA | `["stake", user]` | Staking Program | Stores staking state. |
+| Vault PDA | `["vault", user]` | System Program | Custodies deposited SOL. |
+
+The vault has no private key. The staking program authorizes
+outgoing transfers through PDA signer seeds during a CPI.
+
+### On-chain State
+
+```rust
+pub struct StakeAccount {
+    pub owner: Pubkey,
+    pub amount: u64,
+    pub points: u128,
+    pub last_update: i64,
+}
+```
+
+The Anchor implementation additionally stores:
+
+```rust
+pub bump: u8,
+pub vault_bump: u8,
+```
+
+| Field | Description |
+| :--- | :--- |
+| `owner` | Public key of the user. |
+| `amount` | Currently staked lamports. |
+| `points` | Accumulated lamport-seconds. |
+| `last_update` | Timestamp of the last accrual. |
+| `bump` | Stake PDA bump — Anchor only. |
+| `vault_bump` | Vault PDA bump — Anchor only. |
+
+### Staking Points Mechanism
+
+Points are calculated according to the staked amount
+and the elapsed staking duration.
+
+```text
+elapsed_time = max(0, current_time - last_update)
+
+points += staked_lamports × elapsed_time
+
+last_update = current_time
+```
+
+For example, staking 2 SOL for 60 seconds accumulates
+120 billion lamport-seconds, equivalent to 120 normalized
+staking points.
+
+Points are accrued before every balance modification,
+ensuring the calculation uses the correct staking amount.
+
+> Points are accounting units only. No reward tokens
+> are minted or distributed by this program.
+
+---
+
+## Anchor vs Native
+
+| Component | Anchor | Native Rust |
+| :--- | :--- | :--- |
+| Framework | Anchor 0.31.1 | solana-program 2.1 |
+| Instruction dispatch | `#[program]` | Borsh enum |
+| Account validation | Declarative constraints | Manual validation |
+| Account access | Typed accounts | `AccountInfo` |
+| PDA verification | Seeds constraints | Explicit derivation |
+| Account creation | `#[account(init)]` | `create_account` CPI |
+| Deposits | `CpiContext::new()` | `invoke()` |
+| Withdrawals | `CpiContext::new_with_signer()` | `invoke_signed()` |
+| Serialization | Anchor + Borsh | Manual Borsh |
+| Discriminator | 8 bytes | None |
+| Stake account size | 74 bytes | 64 bytes |
+| Testing | TypeScript | Rust |
+| Boilerplate | Lower | Higher |
+| Runtime control | Framework-assisted | Explicit |
+
+> Anchor improves development ergonomics, while native
+> Rust provides a deeper understanding of Solana's
+> execution model and account architecture.
+
+---
+
+## Tech Stack
+
+<div align="center">
+
+### On-chain Development
+
+![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)
+![Solana](https://img.shields.io/badge/Solana-9945FF?style=for-the-badge&logo=solana&logoColor=white)
+![Anchor](https://img.shields.io/badge/Anchor-512DA8?style=for-the-badge)
+![Borsh](https://img.shields.io/badge/Borsh-Serialization-334155?style=for-the-badge)
+
+### Testing & Tooling
+
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Mocha](https://img.shields.io/badge/Mocha-8D6748?style=for-the-badge&logo=mocha&logoColor=white)
-![Status](https://img.shields.io/badge/network-localnet%20%2F%20devnet-lightgrey?style=for-the-badge)
+![Chai](https://img.shields.io/badge/Chai-A30701?style=for-the-badge&logo=chai&logoColor=white)
+![Cargo](https://img.shields.io/badge/Cargo-000000?style=for-the-badge&logo=rust&logoColor=white)
+![Yarn](https://img.shields.io/badge/Yarn-2C8EBB?style=for-the-badge&logo=yarn&logoColor=white)
+![Tokio](https://img.shields.io/badge/Tokio-18181B?style=for-the-badge)
 
 </div>
 
 ---
 
-## Overview
-
-Users deposit SOL into a vault that only the program can spend from, and earn points in proportion to how much they stake and for how long. The same logic is implemented in two ways so the trade-offs are easy to compare:
-
-| | [`anchor/`](./anchor) | [`native/`](./native) |
-|---|---|---|
-| Framework | Anchor 0.31.1 | `solana-program` 2.1 |
-| Account validation | Declarative (`#[derive(Accounts)]`) | Manual checks |
-| Serialization | Anchor (Borsh + 8-byte discriminator) | Borsh |
-| Instruction dispatch | `#[program]` macro | Borsh-encoded `enum` |
-| System Program CPI | `anchor_lang::system_program` helpers | `invoke` / `invoke_signed` |
-| Account creation | `#[account(init)]` | Explicit `create_account` CPI |
-| Tests | TypeScript (Mocha + Chai) on a local validator | Rust (`solana-program-test`) |
-
-## Tech Stack
-
-- **On-chain:** Rust, Anchor, `solana-program`, Borsh
-- **Testing:** TypeScript, Mocha, Chai, `@coral-xyz/anchor`, `solana-program-test`, Tokio
-- **Tooling:** Solana CLI, Anchor CLI (AVM), Yarn, Cargo (`build-sbf` / `test-sbf`)
-
-## Program Design
-
-### PDAs
-
-| Account | Seeds | Owner | Purpose |
-|---|---|---|---|
-| `stake` | `["stake", user]` | Staking program | Stores the user's staked amount and points |
-| `vault` | `["vault", user]` | System Program | Holds the staked SOL; only the program can sign for it |
-
-### State: `StakeAccount`
-
-| Field | Type | Description |
-|---|---|---|
-| `owner` | `Pubkey` | Wallet that owns this stake |
-| `amount` | `u64` | Lamports currently staked |
-| `points` | `u128` | Accrued lamport-seconds (divide by 1e9 for 1 point per SOL per second) |
-| `last_update` | `i64` | Unix timestamp of the last accrual |
-| `bump`, `vault_bump` | `u8` | Cached PDA bumps (Anchor version only) |
-
-### Instructions
-
-| Instruction | Args | System Program CPI | Signer |
-|---|---|---|---|
-| `init` | none | `create_account` for the stake PDA | stake PDA |
-| `stake` | `amount: u64` | `transfer` from user to vault | user |
-| `unstake` | `amount: u64` | `transfer` from vault to user | vault PDA (seeds) |
-| `claim_points` | none | none | user |
-
-Points are accrued before every balance change, so the rate always applies to the correct amount.
-
-### Errors
-
-| Condition | Anchor | Native |
-|---|---|---|
-| Arithmetic overflow | `StakeError::Math` | `ArithmeticOverflow` |
-| Unstaking more than staked | `StakeError::Insufficient` | `InsufficientFunds` |
-| Wrong PDA passed | Anchor seeds constraint | `InvalidSeeds` |
-| Missing signature | Anchor `Signer` check | `MissingRequiredSignature` |
-
-## Anchor vs Native
-
-**Anchor version** (`anchor/programs/staking/src/lib.rs`)
-Account constraints (seeds, bumps, signers, `init`) are declared on the account structs, so no manual validation code is needed. The CPI helpers wrap the System Program calls, and `init` handles the case where the PDA has already been pre-funded.
-
-**Native version** (`native/src/lib.rs`)
-Everything Anchor does implicitly is written out: PDA derivation and comparison, signer and owner checks, instruction decoding, account creation, and serialization. It is a useful reference for what Anchor generates. The CPIs are still required because only the System Program can move SOL out of a user's wallet. The `init` path also handles a pre-funded PDA by falling back to `transfer`, `allocate` and `assign`.
-
 ## Project Structure
 
-```
-solana-staking/
+```text
+Solana-staking-Contract/
+│
 ├── anchor/
+│   ├── programs/
+│   │   └── staking/
+│   │       ├── src/
+│   │       │   └── lib.rs
+│   │       └── Cargo.toml
+│   ├── tests/
+│   │   └── staking.ts
 │   ├── Anchor.toml
 │   ├── Cargo.toml
 │   ├── package.json
-│   ├── tsconfig.json
-│   ├── programs/staking/
-│   │   ├── Cargo.toml
-│   │   └── src/lib.rs
-│   └── tests/staking.ts
+│   └── tsconfig.json
+│
 ├── native/
-│   ├── Cargo.toml
-│   ├── src/lib.rs
-│   └── tests/staking.rs
+│   ├── src/
+│   │   └── lib.rs
+│   ├── tests/
+│   │   └── staking.rs
+│   └── Cargo.toml
+│
+├── assets/                    # Add architecture diagrams
+│   ├── staking-with-anchor.png
+│   └── staking-without-anchor.png
+│
 ├── .gitignore
 └── README.md
 ```
+
+---
 
 ## Getting Started
 
 ### Prerequisites
 
-- [Rust](https://rustup.rs) and the [Solana CLI](https://solana.com/docs/intro/installation)
-- [Anchor CLI](https://www.anchor-lang.com/docs/installation) 0.31.x
-- Node.js 18+ and Yarn
-- A local keypair at `~/.config/solana/id.json` (`solana-keygen new`)
-- On Windows, use WSL (Ubuntu)
+| Tool | Installation |
+| :--- | :--- |
+| Rust & Cargo | [rustup.rs](https://rustup.rs) |
+| Solana CLI | [Installation Guide](https://solana.com/docs/intro/installation) |
+| Anchor CLI | [Installation Guide](https://www.anchor-lang.com/docs/installation) |
+| Node.js | [nodejs.org](https://nodejs.org) |
+| Yarn | [yarnpkg.com](https://yarnpkg.com) |
 
-### Anchor
+Windows users are recommended to use WSL2 with Ubuntu.
+
+### Clone Repository
+
+```bash
+git clone https://github.com/swastikjha008-jpg/Solana-staking-Contract.git
+
+cd Solana-staking-Contract
+```
+
+<details open>
+<summary><b>⚓ Build with Anchor</b></summary>
+
+<br/>
 
 ```bash
 cd anchor
+
 yarn install
-anchor keys sync     # generates your own program ID in lib.rs and Anchor.toml
+
+anchor keys sync
+
 anchor build
-anchor test          # starts a local validator, deploys, runs the suite
+
+anchor test
 ```
 
-### Native
+If you do not have a local Solana keypair:
+
+```bash
+solana-keygen new
+```
+
+</details>
+
+<details open>
+<summary><b>🦀 Build with Native Rust</b></summary>
+
+<br/>
 
 ```bash
 cd native
+
 cargo build-sbf
+
 cargo test-sbf
 ```
 
-## Tests
+</details>
 
-| Case | Anchor | Native |
-|---|---|---|
-| Initialize stake account | yes | yes |
-| Stake SOL into the vault | yes | yes |
-| Accrue points | yes | yes (claim succeeds) |
-| Unstake with PDA signature | yes | yes |
-| Reject unstaking more than staked | yes | yes |
+---
 
-## Notes and Limitations
+## Testing
 
-- **Rent minimum:** the vault is a system account with no data, so it must hold either 0 or at least 890,880 lamports. The first stake must meet that minimum, and a partial unstake cannot leave less than that behind. Unstaking the full balance always works.
-- **Points only:** `claim_points` updates the stored total. No reward token is minted.
-- **Program ID:** the ID in the repository is the Anchor template default. Run `anchor keys sync` before deploying.
-- **Unaudited:** this is a learning project and has not been audited. Do not use it with real funds on mainnet.
+Both implementations include independent tests covering
+the core staking lifecycle.
 
-<sub>Suggested GitHub topics: `solana` `anchor` `rust` `smart-contracts` `staking` `pda` `cpi` `web3` `blockchain` `typescript`</sub>
+| Test Scenario | Anchor | Native |
+| :--- | :---: | :---: |
+| Initialize stake account | ✅ | ✅ |
+| Deposit SOL into vault | ✅ | ✅ |
+| Execute points accrual | ✅ | ✅ |
+| Assert positive points | ✅ | — |
+| Withdraw using PDA signature | ✅ | ✅ |
+| Verify vault balance | ✅ | ✅ |
+| Reject excessive withdrawal | ✅ | ✅ |
+
+<details>
+<summary><b>Test frameworks</b></summary>
+
+<br/>
+
+**Anchor**
+
+- TypeScript
+- Mocha
+- Chai
+- Local Solana validator
+
+[Test source](./anchor/tests/staking.ts)
+
+**Native**
+
+- Rust
+- Tokio
+- solana-program-test
+
+[Test source](./native/tests/staking.rs)
+
+</details>
+
+The table represents test coverage in the repository,
+not independently verified execution results.
+
+---
+
+## Error Handling
+
+| Failure Condition | Anchor | Native |
+| :--- | :--- | :--- |
+| Arithmetic overflow | `StakeError::Math` | `ArithmeticOverflow` |
+| Insufficient staked balance | `StakeError::Insufficient` | `InsufficientFunds` |
+| Invalid PDA | Seeds constraint error | `InvalidSeeds` |
+| Missing signature | Signer constraint error | `MissingRequiredSignature` |
+
+## Security & Limitations
+
+- User-specific deterministic PDAs.
+- PDA-authorized vault withdrawals.
+- Checked arithmetic for stake balances and points.
+- Signer and account validation.
+- Rent-exemption requirements apply to the vault.
+- The default Anchor program ID must be replaced before deployment.
+- No reward token distribution or validator delegation is implemented.
+
+> [!WARNING]
+> This repository is an educational implementation of
+> SOL custody and time-based staking accounting.
+> It has not undergone a professional security audit.
+> Do not deploy it with real funds on mainnet.
+
+---
+
+## Learning Objectives
+
+This project explores the fundamental building blocks
+of Solana program development:
+
+- Solana's account-based execution model.
+- Program Derived Addresses (PDAs).
+- Cross-Program Invocations (CPIs).
+- On-chain state management.
+- Borsh serialization and deserialization.
+- Rust-based smart contract development.
+- Framework abstractions versus native implementations.
+- Smart contract testing and error handling.
+
+---
+
+<div align="center">
+
+### Built to understand Solana beyond the abstractions.
+
+**Rust · Solana · Anchor · Web3**
+
+[![GitHub](https://img.shields.io/badge/GitHub-Swastik%20Jha-181717?style=for-the-badge&logo=github)](https://github.com/swastikjha008-jpg)
+[![Portfolio](https://img.shields.io/badge/Portfolio-Explore%20My%20Work-6366F1?style=for-the-badge&logo=vercel)](https://hey-swastik.vercel.app)
+
+If you found this repository useful, consider leaving a ⭐.
+
+</div>
