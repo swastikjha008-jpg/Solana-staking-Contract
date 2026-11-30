@@ -66,7 +66,6 @@ management, instruction processing and serialization.
 
 <div align="center">
 
-<img src="./assets/staking-with-anchor.png" width="100%" alt="Anchor Staking System Architecture"/>
 
 </div>
 
@@ -118,8 +117,6 @@ On-chain State
 ### 02 — Without Anchor (Native Rust)
 
 <div align="center">
-
-<img src="./assets/staking-without-anchor.png" width="100%" alt="Native Rust Staking System Architecture"/>
 
 </div>
 
